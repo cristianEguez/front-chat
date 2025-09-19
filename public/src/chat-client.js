@@ -1,0 +1,302 @@
+class ChatClient {
+    constructor() {
+        this.jwtToken = null;
+        this.stompClient = null;
+        this.conversations = new Map();
+        this.subscriptions = new Map();
+        this.isConnected = false;
+        this.reconnectAttempts = 0;
+        this.maxReconnectAttempts = 5;
+        this.reconnectDelay = 1000;
+        this.lastLoginData = null;
+        
+        this.onMessageReceived = null;
+        this.onTypingReceived = null;
+        this.onReadReceiptReceived = null;
+        this.onPresenceUpdate = null;
+        this.onConnectionStatusChange = null;
+    }
+
+    async login(email, password) {
+        try {
+            const response = await fetch('http://localhost:10000/milo/auth/signin', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ email, password })
+            });
+
+            if (response.ok) {
+                const data = await response.json();
+                console.log('Login response data:', JSON.stringify(data, null, 2));
+                console.log('GG Login successful, JWT received:', data.jwt ? 'Yes' : 'No');
+                this.jwtToken = data.jwt || data.accessToken || data.token || data.access_token;
+                this.lastLoginData = data;
+                console.log('Login successful, JWT received:', this.jwtToken ? 'Yes' : 'No');
+                return data;
+            } else {
+                const errorText = await response.text();
+                console.error('Login failed with status:', response.status, 'Response:', errorText);
+                throw new Error(`Login failed: ${response.status} - ${errorText}`);
+            }
+        } catch (error) {
+            console.error('Login error:', error);
+            throw error;
+        }
+    }
+
+    async connect() {
+        if (!this.jwtToken) {
+            throw new Error('JWT token required. Please login first.');
+        }
+
+        return new Promise((resolve, reject) => {
+            try {
+                console.log('Attempting WebSocket connection with JWT token');
+                const socket = new SockJS('http://localhost:10000/ws/chat?token=' + encodeURIComponent(this.jwtToken));
+                this.stompClient = Stomp.over(socket);
+                
+                this.stompClient.debug = (msg) => console.log('[STOMP]', msg);
+                
+                this.stompClient.connect({}, 
+                    (frame) => {
+                        console.log('Connected to chat WebSocket');
+                        this.isConnected = true;
+                        this.reconnectAttempts = 0;
+                        
+                        this._setupGlobalSubscriptions();
+                        this.updatePresence('ONLINE');
+                        
+                        if (this.onConnectionStatusChange) {
+                            this.onConnectionStatusChange(true);
+                        }
+                        
+                        resolve(this.stompClient);
+                    },
+                    (error) => {
+                        console.error('WebSocket connection error:', error);
+                        this.isConnected = false;
+                        
+                        if (this.onConnectionStatusChange) {
+                            this.onConnectionStatusChange(false);
+                        }
+                        
+                        this._attemptReconnect();
+                        reject(error);
+                    }
+                );
+                
+                socket.onclose = () => {
+                    this.isConnected = false;
+                    if (this.onConnectionStatusChange) {
+                        this.onConnectionStatusChange(false);
+                    }
+                    this._attemptReconnect();
+                };
+                
+            } catch (error) {
+                reject(error);
+            }
+        });
+    }
+
+    _attemptReconnect() {
+        if (this.reconnectAttempts < this.maxReconnectAttempts) {
+            this.reconnectAttempts++;
+            console.log(`Reconnection attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts}`);
+            
+            setTimeout(() => {
+                this.connect().catch(console.error);
+            }, this.reconnectDelay * this.reconnectAttempts);
+        } else {
+            console.error('Max reconnection attempts reached');
+        }
+    }
+
+    _setupGlobalSubscriptions() {
+        this.stompClient.subscribe('/user/queue/delivery', (message) => {
+            const delivery = JSON.parse(message.body);
+            console.log('Message delivered:', delivery);
+        });
+
+        this.stompClient.subscribe('/user/queue/errors', (message) => {
+            const error = JSON.parse(message.body);
+            console.error('Chat error:', error);
+        });
+
+        this.stompClient.subscribe('/topic/presence', (message) => {
+            const presenceUpdate = JSON.parse(message.body);
+            console.log(`User ${presenceUpdate.userId} is now ${presenceUpdate.status}`);
+            
+            if (this.onPresenceUpdate) {
+                this.onPresenceUpdate(presenceUpdate);
+            }
+        });
+    }
+
+    subscribeToConversation(conversationId) {
+        if (this.subscriptions.has(conversationId)) {
+            return;
+        }
+
+        const messagesSub = this.stompClient.subscribe(
+            `/topic/conversation/${conversationId}/messages`,
+            (message) => {
+                const msg = JSON.parse(message.body);
+                this._handleMessageReceived(conversationId, msg);
+            }
+        );
+
+        const typingSub = this.stompClient.subscribe(
+            `/user/queue/conversation/${conversationId}/typing`,
+            (message) => {
+                const typing = JSON.parse(message.body);
+                this._handleTypingReceived(conversationId, typing);
+            }
+        );
+
+        const readSub = this.stompClient.subscribe(
+            `/topic/conversation/${conversationId}/read`,
+            (message) => {
+                const readReceipt = JSON.parse(message.body);
+                this._handleReadReceiptReceived(conversationId, readReceipt);
+            }
+        );
+
+        const statusSub = this.stompClient.subscribe(
+            `/topic/conversation/${conversationId}/status`,
+            (message) => {
+                const statusUpdate = JSON.parse(message.body);
+                console.log('Message status update:', statusUpdate);
+            }
+        );
+
+        this.subscriptions.set(conversationId, [messagesSub, typingSub, readSub, statusSub]);
+
+        if (!this.conversations.has(conversationId)) {
+            this.conversations.set(conversationId, []);
+        }
+    }
+
+    unsubscribeFromConversation(conversationId) {
+        const subs = this.subscriptions.get(conversationId);
+        if (subs) {
+            subs.forEach(sub => sub.unsubscribe());
+            this.subscriptions.delete(conversationId);
+        }
+    }
+
+    sendMessage(conversationId, text, type = 'TEXT') {
+        if (!this.stompClient || !this.isConnected) {
+            throw new Error('Not connected to chat');
+        }
+
+        const message = {
+            body: text,
+            type: type,
+            clientMessageId: 'client-msg-' + Date.now() + '-' + Math.random()
+        };
+
+        this.stompClient.send(`/app/chat/send/${conversationId}`, {}, JSON.stringify(message));
+    }
+
+    startTyping(conversationId) {
+        if (!this.stompClient || !this.isConnected) return;
+        
+        this.stompClient.send(`/app/chat/typing/${conversationId}`, {}, JSON.stringify({
+            typing: true
+        }));
+    }
+
+    stopTyping(conversationId) {
+        if (!this.stompClient || !this.isConnected) return;
+        
+        this.stompClient.send(`/app/chat/typing/${conversationId}`, {}, JSON.stringify({
+            typing: false
+        }));
+    }
+
+    markAsRead(conversationId, upToMessageId) {
+        if (!this.stompClient || !this.isConnected) return;
+
+        if (!upToMessageId) {
+            console.warn('Cannot mark as read: upToMessageId is null or undefined');
+            return;
+        }
+
+        this.stompClient.send(`/app/chat/read/${conversationId}`, {}, JSON.stringify({
+            upToMessageId: upToMessageId
+        }));
+    }
+
+    markAsDelivered(conversationId, messageId) {
+        if (!this.stompClient || !this.isConnected) return;
+        
+        this.stompClient.send(`/app/chat/delivered/${conversationId}`, {}, JSON.stringify({
+            messageId: messageId
+        }));
+    }
+
+    updatePresence(status) {
+        if (!this.stompClient || !this.isConnected) return;
+        
+        this.stompClient.send('/app/chat/presence', {}, JSON.stringify({
+            status: status
+        }));
+    }
+
+    _handleMessageReceived(conversationId, message) {
+        const messages = this.conversations.get(conversationId) || [];
+        messages.push(message);
+        this.conversations.set(conversationId, messages);
+
+        console.log(`New message in ${conversationId}:`, message.body);
+
+        this.markAsDelivered(conversationId, message.id);
+
+        setTimeout(() => {
+            this.markAsRead(conversationId, message.id);
+        }, 1000);
+
+        if (this.onMessageReceived) {
+            this.onMessageReceived(conversationId, message);
+        }
+    }
+
+    _handleTypingReceived(conversationId, typing) {
+        console.log(`User ${typing.userId} is ${typing.typing ? 'typing' : 'stopped typing'} in ${conversationId}`);
+        
+        if (this.onTypingReceived) {
+            this.onTypingReceived(conversationId, typing);
+        }
+    }
+
+    _handleReadReceiptReceived(conversationId, readReceipt) {
+        console.log(`User ${readReceipt.userId} read up to message ${readReceipt.upToMessageId}`);
+        
+        if (this.onReadReceiptReceived) {
+            this.onReadReceiptReceived(conversationId, readReceipt);
+        }
+    }
+
+    getConversationMessages(conversationId) {
+        return this.conversations.get(conversationId) || [];
+    }
+
+    disconnect() {
+        if (this.stompClient) {
+            this.updatePresence('OFFLINE');
+            this.stompClient.disconnect();
+            this.isConnected = false;
+            
+            if (this.onConnectionStatusChange) {
+                this.onConnectionStatusChange(false);
+            }
+        }
+    }
+
+    getLastLoginData() {
+        return this.lastLoginData;
+    }
+}
