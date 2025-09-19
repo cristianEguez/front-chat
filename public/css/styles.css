@@ -231,6 +231,7 @@ body {
     flex: 1;
     display: flex;
     flex-direction: column;
+    height: calc(100vh - 78px); /* Altura total menos el input fijo */
 }
 
 .conversation-header {
@@ -355,9 +356,14 @@ body {
     border-top: 1px solid #eee;
     display: flex;
     gap: 0.5rem;
-    flex-shrink: 0; /* Evitar que se encoja */
-    min-height: 60px; /* Altura mínima garantizada */
-    background-color: #f9f9f9; /* Color de fondo temporal para debugging */
+    flex-shrink: 0;
+    min-height: 60px;
+    background-color: #f9f9f9;
+    position: fixed;
+    bottom: 0;
+    left: 300px;
+    right: 0;
+    z-index: 1000;
 }
 
 #message-input {

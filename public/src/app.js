@@ -243,70 +243,6 @@ class ChatApp {
                 messageInput.disabled = false;
                 sendBtn.disabled = false;
                 this.addLog('Input de mensaje habilitado', 'success');
-
-                // Debug: verificar visibilidad paso a paso
-                this.addLog(`Input encontrado: ${messageInput ? 'SÍ' : 'NO'}`, 'info');
-                this.addLog(`Container encontrado: ${inputContainer ? 'SÍ' : 'NO'}`, 'info');
-                this.addLog(`Input visible: ${messageInput.offsetHeight > 0 ? 'SÍ' : 'NO'}`, 'info');
-
-                this.addLog('Paso 1: Verificando container...', 'info');
-                if (inputContainer) {
-                    try {
-                        const rect = inputContainer.getBoundingClientRect();
-                        this.addLog(`Container posición: top=${rect.top}, left=${rect.left}, width=${rect.width}, height=${rect.height}`, 'info');
-
-                        const computedStyle = getComputedStyle(inputContainer);
-                        this.addLog(`Container display: ${computedStyle.display}`, 'info');
-                        this.addLog(`Container visibility: ${computedStyle.visibility}`, 'info');
-                    } catch (error) {
-                        this.addLog(`ERROR en container: ${error.message}`, 'error');
-                    }
-                }
-
-                this.addLog('Paso 2: Verificando input...', 'info');
-                if (messageInput) {
-                    try {
-                        const rect = messageInput.getBoundingClientRect();
-                        this.addLog(`Input posición: top=${rect.top}, left=${rect.left}, width=${rect.width}, height=${rect.height}`, 'info');
-                    } catch (error) {
-                        this.addLog(`ERROR en input: ${error.message}`, 'error');
-                    }
-                }
-
-                // Hacer el input más visible temporalmente con estilos muy agresivos
-                if (inputContainer) {
-                    inputContainer.style.backgroundColor = '#ffeb3b !important';
-                    inputContainer.style.border = '5px solid red !important';
-                    inputContainer.style.minHeight = '80px !important';
-                    inputContainer.style.position = 'fixed !important';
-                    inputContainer.style.bottom = '0px !important';
-                    inputContainer.style.left = '300px !important';
-                    inputContainer.style.right = '0px !important';
-                    inputContainer.style.zIndex = '9999 !important';
-                    inputContainer.style.display = 'flex !important';
-                    inputContainer.style.visibility = 'visible !important';
-                }
-
-                if (messageInput) {
-                    messageInput.style.backgroundColor = 'white !important';
-                    messageInput.style.border = '2px solid blue !important';
-                    messageInput.style.fontSize = '16px !important';
-                    messageInput.style.padding = '10px !important';
-                }
-
-                // Como backup, crear un input alternativo visible
-                const backupInput = document.createElement('div');
-                backupInput.innerHTML = `
-                    <div style="position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
-                         background: red; color: white; padding: 20px; z-index: 10000; font-size: 20px;">
-                        BACKUP INPUT CONTAINER - Si ves esto, el input original tiene problemas
-                        <input type="text" placeholder="Backup input" style="margin: 10px; padding: 10px; font-size: 16px;">
-                    </div>
-                `;
-                document.body.appendChild(backupInput);
-                this.addLog('Backup input creado en el centro de la pantalla', 'warning');
-            } else {
-                this.addLog('ERROR: No se encontraron elementos del input', 'error');
             }
 
         } catch (error) {
@@ -344,8 +280,36 @@ class ChatApp {
     showConversationView() {
         console.log('Mostrando vista de conversación');
         this.addLog('Mostrando vista de conversación y habilitando input', 'info');
-        document.getElementById('no-conversation').classList.add('hidden');
-        document.getElementById('conversation-view').classList.remove('hidden');
+
+        const noConversation = document.getElementById('no-conversation');
+        const conversationView = document.getElementById('conversation-view');
+
+        if (noConversation) {
+            noConversation.classList.add('hidden');
+            this.addLog('Ocultado no-conversation', 'info');
+        }
+
+        if (conversationView) {
+            conversationView.classList.remove('hidden');
+            this.addLog('Mostrado conversation-view', 'info');
+
+            // Verificar el input después de mostrar la vista
+            setTimeout(() => {
+                const messageInput = document.getElementById('message-input');
+                const inputContainer = document.querySelector('.message-input-container');
+                this.addLog(`Input visible después de mostrar vista: ${messageInput ? 'SÍ' : 'NO'}`, 'info');
+                this.addLog(`Container visible: ${inputContainer ? 'SÍ' : 'NO'}`, 'info');
+                if (inputContainer) {
+                    const styles = getComputedStyle(inputContainer);
+                    const rect = inputContainer.getBoundingClientRect();
+                    this.addLog(`Container display: ${styles.display}`, 'info');
+                    this.addLog(`Container position: top=${rect.top}, height=${rect.height}`, 'info');
+                    this.addLog(`Container visibility: ${styles.visibility}`, 'info');
+                    this.addLog(`Container overflow: ${styles.overflow}`, 'info');
+
+                }
+            }, 100);
+        }
     }
 
     renderMessages(messages) {
@@ -356,6 +320,9 @@ class ChatApp {
             const messageElement = this.createMessageElement(message);
             messagesContainer.appendChild(messageElement);
         });
+
+        // Scroll automático al final después de renderizar
+        this.scrollToBottom();
     }
 
     createMessageElement(message) {

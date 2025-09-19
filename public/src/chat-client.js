@@ -225,17 +225,38 @@ class ChatClient {
             return;
         }
 
-        this.stompClient.send(`/app/chat/read/${conversationId}`, {}, JSON.stringify({
-            upToMessageId: upToMessageId
-        }));
+        console.log(`[DEBUG] markAsRead called with:`, {
+            conversationId,
+            upToMessageId,
+            upToMessageIdType: typeof upToMessageId
+        });
+
+        const payload = {
+            up_to_message_id: upToMessageId
+        };
+
+        console.log(`[DEBUG] Sending markAsRead payload:`, payload);
+        console.log(`[DEBUG] Payload JSON:`, JSON.stringify(payload));
+
+        this.stompClient.send(`/app/chat/read/${conversationId}`, {}, JSON.stringify(payload));
     }
 
     markAsDelivered(conversationId, messageId) {
         if (!this.stompClient || !this.isConnected) return;
-        
-        this.stompClient.send(`/app/chat/delivered/${conversationId}`, {}, JSON.stringify({
-            messageId: messageId
-        }));
+
+        console.log(`[DEBUG] markAsDelivered called with:`, {
+            conversationId,
+            messageId,
+            messageIdType: typeof messageId
+        });
+
+        const payload = {
+            message_id: messageId
+        };
+
+        console.log(`[DEBUG] Sending markAsDelivered payload:`, payload);
+
+        this.stompClient.send(`/app/chat/delivered/${conversationId}`, {}, JSON.stringify(payload));
     }
 
     updatePresence(status) {
@@ -252,12 +273,27 @@ class ChatClient {
         this.conversations.set(conversationId, messages);
 
         console.log(`New message in ${conversationId}:`, message.body);
+        console.log(`Message object:`, message);
+        console.log(`Message ID:`, message.id);
 
-        this.markAsDelivered(conversationId, message.id);
+        if (message.id) {
+            console.log(`[DEBUG] Message sender: ${message.senderId}, Current user: ${this.lastLoginData?.id}`);
 
-        setTimeout(() => {
-            this.markAsRead(conversationId, message.id);
-        }, 1000);
+            // Solo marcar como entregado y leído si NO es nuestro propio mensaje
+            if (message.senderId !== this.lastLoginData?.id) {
+                console.log('Message is from another user, marking as delivered/read');
+                this.markAsDelivered(conversationId, message.id);
+
+                // Aumentar el delay para dar tiempo al backend a persistir el mensaje
+                setTimeout(() => {
+                    this.markAsRead(conversationId, message.id);
+                }, 3000);
+            } else {
+                console.log('Skipping delivery/read receipts for own message');
+            }
+        } else {
+            console.warn('Message received without ID, skipping delivery and read receipts');
+        }
 
         if (this.onMessageReceived) {
             this.onMessageReceived(conversationId, message);
