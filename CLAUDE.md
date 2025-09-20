@@ -49,30 +49,30 @@ The application follows a modular class-based architecture with three main compo
 The app uses STOMP over WebSocket with these key endpoints:
 
 **Send Destinations:**
-- `/app/chat/send/{conversationId}` - Send messages
+- `/app/conversations/{conversationId}/messages` - Send messages
 - `/app/chat/typing/{conversationId}` - Typing indicators
 - `/app/chat/read/{conversationId}` - Mark as read
 - `/app/chat/delivered/{conversationId}` - Delivery confirmation
 - `/app/chat/presence` - Presence updates
 
 **Subscription Topics:**
-- `/topic/conversation/{conversationId}/messages` - Receive new messages
-- `/user/queue/conversation/{conversationId}/typing` - Typing notifications
+- `/topic/conversations/{conversationId}/messages` - Receive new messages
+- `/queue/conversation/{conversationId}/typing` - Typing notifications
 - `/topic/conversation/{conversationId}/read` - Read confirmations
 - `/topic/conversation/{conversationId}/status` - Message status updates
-- `/user/queue/delivery` - Delivery confirmations
-- `/user/queue/errors` - Error messages
+- `/queue/delivery` - Delivery confirmations
+- `/queue/errors` - Error messages
 - `/topic/presence` - User presence updates
 
 ## Configuration
 
 ### Backend Connection Points
 - **REST API:** `http://localhost:10000/milo`
-- **WebSocket:** `ws://localhost:10000/milo/ws/chat`
+- **WebSocket:** `ws://localhost:10000/milo/conversations/ws`
 - **Authentication:** `http://localhost:10000/milo/auth/signin`
 
 To modify these endpoints:
-- Edit `chat-client.js:22` and `chat-client.js:52` for WebSocket and auth URLs
+- Edit `chat-client.js:22` and `chat-client.js:57` for WebSocket and auth URLs
 - Edit `conversation-service.js:4` for REST API base URL
 
 ### Dependencies
@@ -101,6 +101,21 @@ public/
 - Responsive design for mobile and desktop
 - Debug panel for development and troubleshooting
 - Direct and group conversations support
+
+## API Field Conventions
+
+The backend API uses **snake_case** for all field names in requests and responses. The frontend handles this conversion properly:
+
+**Request fields (snake_case):**
+- `participant_ids` - Array of user IDs for conversation creation
+- `up_to_message_id` - Message ID for read receipts
+- `message_id` - Message ID for delivery confirmations
+
+**Response fields (snake_case):**
+- `sender_id` - Message sender user ID
+- `user_id` - User ID in typing/presence events
+- `last_message` - Last message in conversation
+- `created_at` → `timestamp` - Timestamp fields
 
 ## Development Notes
 

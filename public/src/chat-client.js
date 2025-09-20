@@ -54,7 +54,7 @@ class ChatClient {
         return new Promise((resolve, reject) => {
             try {
                 console.log('Attempting WebSocket connection with JWT token');
-                const socket = new SockJS('http://localhost:10000/ws/chat?token=' + encodeURIComponent(this.jwtToken));
+                const socket = new SockJS('http://localhost:10000/milo/conversations/ws?token=' + encodeURIComponent(this.jwtToken));
                 this.stompClient = Stomp.over(socket);
                 
                 this.stompClient.debug = (msg) => console.log('[STOMP]', msg);
@@ -115,19 +115,19 @@ class ChatClient {
     }
 
     _setupGlobalSubscriptions() {
-        this.stompClient.subscribe('/user/queue/delivery', (message) => {
+        this.stompClient.subscribe('/queue/delivery', (message) => {
             const delivery = JSON.parse(message.body);
             console.log('Message delivered:', delivery);
         });
 
-        this.stompClient.subscribe('/user/queue/errors', (message) => {
+        this.stompClient.subscribe('/queue/errors', (message) => {
             const error = JSON.parse(message.body);
             console.error('Chat error:', error);
         });
 
         this.stompClient.subscribe('/topic/presence', (message) => {
             const presenceUpdate = JSON.parse(message.body);
-            console.log(`User ${presenceUpdate.userId} is now ${presenceUpdate.status}`);
+            console.log(`User ${presenceUpdate.user_id} is now ${presenceUpdate.status}`);
             
             if (this.onPresenceUpdate) {
                 this.onPresenceUpdate(presenceUpdate);
@@ -141,15 +141,16 @@ class ChatClient {
         }
 
         const messagesSub = this.stompClient.subscribe(
-            `/topic/conversation/${conversationId}/messages`,
+            `/topic/conversations/${conversationId}/messages`,
             (message) => {
+                console.log('Message received:', message);
                 const msg = JSON.parse(message.body);
                 this._handleMessageReceived(conversationId, msg);
             }
         );
 
         const typingSub = this.stompClient.subscribe(
-            `/user/queue/conversation/${conversationId}/typing`,
+            `/queue/conversation/${conversationId}/typing`,
             (message) => {
                 const typing = JSON.parse(message.body);
                 this._handleTypingReceived(conversationId, typing);
@@ -193,12 +194,11 @@ class ChatClient {
         }
 
         const message = {
-            body: text,
-            type: type,
-            clientMessageId: 'client-msg-' + Date.now() + '-' + Math.random()
+            content: text,
+            type: type
         };
 
-        this.stompClient.send(`/app/chat/send/${conversationId}`, {}, JSON.stringify(message));
+        this.stompClient.send(`/app/conversations/${conversationId}/messages`, {}, JSON.stringify(message));
     }
 
     startTyping(conversationId) {
@@ -272,15 +272,15 @@ class ChatClient {
         messages.push(message);
         this.conversations.set(conversationId, messages);
 
-        console.log(`New message in ${conversationId}:`, message.body);
+        console.log(`New message in ${conversationId}:`, message.content);
         console.log(`Message object:`, message);
         console.log(`Message ID:`, message.id);
 
         if (message.id) {
-            console.log(`[DEBUG] Message sender: ${message.senderId}, Current user: ${this.lastLoginData?.id}`);
+            console.log(`[DEBUG] Message sender: ${message.sender_id}, Current user: ${this.lastLoginData?.id}`);
 
             // Solo marcar como entregado y leído si NO es nuestro propio mensaje
-            if (message.senderId !== this.lastLoginData?.id) {
+            if (message.sender_id !== this.lastLoginData?.id) {
                 console.log('Message is from another user, marking as delivered/read');
                 this.markAsDelivered(conversationId, message.id);
 
@@ -301,7 +301,7 @@ class ChatClient {
     }
 
     _handleTypingReceived(conversationId, typing) {
-        console.log(`User ${typing.userId} is ${typing.typing ? 'typing' : 'stopped typing'} in ${conversationId}`);
+        console.log(`User ${typing.user_id} is ${typing.typing ? 'typing' : 'stopped typing'} in ${conversationId}`);
         
         if (this.onTypingReceived) {
             this.onTypingReceived(conversationId, typing);
@@ -309,7 +309,7 @@ class ChatClient {
     }
 
     _handleReadReceiptReceived(conversationId, readReceipt) {
-        console.log(`User ${readReceipt.userId} read up to message ${readReceipt.upToMessageId}`);
+        console.log(`User ${readReceipt.user_id} read up to message ${readReceipt.up_to_message_id}`);
         
         if (this.onReadReceiptReceived) {
             this.onReadReceiptReceived(conversationId, readReceipt);

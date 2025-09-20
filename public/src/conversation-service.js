@@ -9,12 +9,12 @@ class ConversationService {
             const requestBody = {
                 type: participantIds.length === 1 ? 'DIRECT' : 'GROUP',
                 participant_ids: participantIds,
-                title: title
+                name: title
             };
 
             console.log('Creating conversation with body:', requestBody);
 
-            const response = await fetch(`${this.baseURL}/chat/conversations`, {
+            const response = await fetch(`${this.baseURL}/conversations`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -38,7 +38,7 @@ class ConversationService {
     async getUserConversations(page = 0, limit = 20) {
         try {
             console.log('Fetching conversations with JWT:', this.jwtToken ? 'Present' : 'Missing');
-            const response = await fetch(`${this.baseURL}/chat/conversations?page=${page}&limit=${limit}`, {
+            const response = await fetch(`${this.baseURL}/conversations?page=${page}&limit=${limit}`, {
                 headers: {
                     'Authorization': 'Bearer ' + this.jwtToken
                 }
@@ -63,7 +63,7 @@ class ConversationService {
 
     async getConversationMessages(conversationId, page = 0, limit = 50) {
         try {
-            const response = await fetch(`${this.baseURL}/chat/conversations/${conversationId}/messages?page=${page}&limit=${limit}`, {
+            const response = await fetch(`${this.baseURL}/conversations/${conversationId}/messages?page=${page}&limit=${limit}`, {
                 headers: {
                     'Authorization': 'Bearer ' + this.jwtToken
                 }

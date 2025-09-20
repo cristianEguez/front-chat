@@ -159,13 +159,13 @@ class ChatApp {
         try {
             this.addLog('Cargando conversaciones del usuario...', 'info');
             const response = await this.conversationService.getUserConversations();
-            this.conversations = response.data || [];
+            this.conversations = response.items || [];
             this.addLog(`Conversaciones cargadas: ${this.conversations.length}`, 'success');
             
             // Log conversation details
             this.conversations.forEach((conv, index) => {
                 const title = this.getConversationTitle(conv);
-                this.addLog(`  ${index + 1}. ${title} (ID: ${conv.id}, Tipo: ${conv.type}, Participantes: ${conv.participants.length})`, 'info');
+                this.addLog(`  ${index + 1}. ${title} (ID: ${conv.id}, Tipo: ${conv.type}})`, 'info');
             });
             
             this.renderConversations();
@@ -192,9 +192,9 @@ class ChatApp {
         div.dataset.conversationId = conversation.id;
         
         const title = conversation.title || this.getConversationTitle(conversation);
-        const lastMessage = conversation.lastMessage;
-        const preview = lastMessage ? lastMessage.body : 'No hay mensajes';
-        const time = lastMessage ? this.formatTime(lastMessage.createdAt) : '';
+        const lastMessage = conversation.last_message;
+        const preview = lastMessage ? lastMessage.content : 'No hay mensajes';
+        const time = lastMessage ? this.formatTime(lastMessage.timestamp) : '';
 
         div.innerHTML = `
             <div class="conversation-title">${title}</div>
@@ -266,7 +266,7 @@ class ChatApp {
             const response = await this.conversationService.getConversationMessages(conversationId);
             console.log('Messages response:', response);
 
-            const messages = response.items || response.data || [];
+            const messages = response.items || [];
             console.log('Messages to render:', messages);
 
             this.renderMessages(messages);
@@ -327,12 +327,12 @@ class ChatApp {
 
     createMessageElement(message) {
         const div = document.createElement('div');
-        div.className = `message ${message.senderId === this.currentUser.id ? 'own' : 'other'}`;
+        div.className = `message ${message.sender_id === this.currentUser.id ? 'own' : 'other'}`;
         div.dataset.messageId = message.id;
 
-        const senderName = message.senderId === this.currentUser.id ? 'Tú' : this.getSenderName(message.senderId);
+        const senderName = message.sender_id === this.currentUser.id ? 'Tú' : this.getSenderName(message.sender_id);
 
-        if (message.senderId !== this.currentUser.id) {
+        if (message.sender_id !== this.currentUser.id) {
             const senderDiv = document.createElement('div');
             senderDiv.className = 'message-sender';
             senderDiv.textContent = senderName;
@@ -341,12 +341,12 @@ class ChatApp {
 
         const bubble = document.createElement('div');
         bubble.className = 'message-bubble';
-        bubble.textContent = message.body;
+        bubble.textContent = message.content;
 
         const info = document.createElement('div');
         info.className = 'message-info';
 
-        const time = this.formatTime(message.createdAt);
+        const time = this.formatTime(message.timestamp);
 
         info.innerHTML = `<span>${time}</span>`;
 
@@ -356,20 +356,20 @@ class ChatApp {
         return div;
     }
 
-    getSenderName(senderId) {
+    getSenderName(sender_id) {
         if (!this.currentConversationId) return 'Usuario';
 
         const conversation = this.conversations.find(c => c.id === this.currentConversationId);
         if (conversation) {
             const members = conversation.members || [];
-            const member = members.find(m => m.user && m.user.id === senderId);
+            const member = members.find(m => m.user && m.user.id === sender_id);
             return member ? member.user.username || member.user.id : 'Usuario';
         }
         return 'Usuario';
     }
 
     handleMessageReceived(conversationId, message) {
-        this.addLog(`Mensaje recibido en conversación ${conversationId}: "${message.body}" de usuario ${message.senderId}`, 'info');
+        this.addLog(`Mensaje recibido en conversación ${conversationId}: "${message.content}" de usuario ${message.sender_id}`, 'info');
         
         if (conversationId === this.currentConversationId) {
             const messageElement = this.createMessageElement(message);
@@ -386,8 +386,8 @@ class ChatApp {
             const preview = conversationElement.querySelector('.conversation-preview');
             const time = conversationElement.querySelector('.conversation-time');
             
-            if (preview) preview.textContent = message.body;
-            if (time) time.textContent = this.formatTime(message.createdAt);
+            if (preview) preview.textContent = message.content;
+            if (time) time.textContent = this.formatTime(message.timestamp);
         }
     }
 
@@ -398,9 +398,9 @@ class ChatApp {
         const typingSpan = typingIndicator.querySelector('span');
 
         if (typing.typing) {
-            this.typingUsers.set(typing.userId, this.getSenderName(typing.userId));
+            this.typingUsers.set(typing.user_id, this.getSenderName(typing.user_id));
         } else {
-            this.typingUsers.delete(typing.userId);
+            this.typingUsers.delete(typing.user_id);
         }
 
         if (this.typingUsers.size > 0) {
